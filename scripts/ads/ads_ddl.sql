@@ -59,7 +59,7 @@ TBLPROPERTIES ('orc.compress' = 'SNAPPY');
 -- ------------------------------------------------------------------------------
 -- 表2：漏斗与人群结构分析
 -- 粒度：dt，一天一行
--- 来源：dws_user_funnel_day（漏斗人数与转化率） + dws_user_action_day（新老拆分）
+-- 来源：dws_user_action_day，一次日级聚合计算漏斗和新老客指标。
 -- 为什么不放进大盘表：大盘看"规模"，本表看"转化与结构"，字段太多挤一起不好维护。
 -- ------------------------------------------------------------------------------
 DROP TABLE IF EXISTS ads_user_funnel_day;
@@ -68,7 +68,7 @@ CREATE TABLE ads_user_funnel_day (
     view_users           BIGINT         COMMENT '当日浏览人数',
     cart_users           BIGINT         COMMENT '当日加购人数',
     pay_users            BIGINT         COMMENT '当日支付人数',
-    strict_funnel_users  BIGINT         COMMENT '当日走完 浏览+加购+支付 三步的人数（严格漏斗）',
+    strict_funnel_users  BIGINT         COMMENT '同日发生浏览、加购和支付的用户数',
     view_to_cart_rate    DECIMAL(10,4)  COMMENT '浏览 -> 加购 转化率（人数口径）',
     cart_to_pay_rate     DECIMAL(10,4)  COMMENT '加购 -> 支付 转化率。会 > 1，因大量用户跳过加购直接下单，仅作参考',
     view_to_pay_rate     DECIMAL(10,4)  COMMENT '浏览 -> 支付 转化率，主转化指标',

@@ -97,7 +97,7 @@ SQL
 run_set overview OVERVIEW "$TMPD/overview.sql" || exit 1
 
 # ------------------------------------------------------------- 2 漏斗与人群结构
-# 看板用：四级行为漏斗、严格漏斗、转化率趋势、新老客 GMV 拆分
+# 看板用：各行为人数、同日发生三种行为的人数、转化率和新老客 GMV
 cat > "$TMPD/funnel.sql" <<SQL
 USE $DB;
 SELECT concat('[', concat_ws(',', sort_array(collect_list(j))), ']') FROM (

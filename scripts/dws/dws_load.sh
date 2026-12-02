@@ -9,15 +9,14 @@
 # 反查规则（DWS 层最重要的一关，因为指标一旦算错，下游报表全错）：
 #   规则1  用户表 GMV = 商品表 GMV 逐日相等
 #   规则2  用户表与商品表的 purchase_cnt 逐日相等
-#   规则3  漏斗表每天恰好 1 行
-#   规则4  用户表行数 = DWD 当天去重 user_id 数；商品表行数 = 去重 product_id 数
+#   规则3  用户表行数 = DWD 当天去重 user_id 数；商品表行数 = 去重 product_id 数
 # ==============================================================================
 set -uo pipefail
 
 DB="${DB:-mydb}"
 DWD="${DWD:-dwd_user_behavior_di}"
 ETL="${ETL:-/home/cy/scripts/dws/dws_etl_day.sql}"
-DIM_SQL="${DIM_SQL:-/home/cy/scripts/dws/dws_dim_user.sql}"
+DIM_SQL="${DIM_SQL:-$(dirname "$0")/../dim/dim_user_first_active.sql}"
 WORK="${WORK:-/tmp/dws_load_$$}"
 mkdir -p "$WORK"
 
@@ -70,7 +69,7 @@ for DT in "${DAYS[@]}"; do
         FAIL=1
         continue
     fi
-    printf "[OK] %s  三表汇总完成  耗时 %ss\n" "$DT" "$((E - S))"
+    printf "[OK] %s  用户日和商品日汇总完成  耗时 %ss\n" "$DT" "$((E - S))"
 done
 
 if [ "$FAIL" -ne 0 ]; then
@@ -78,22 +77,19 @@ if [ "$FAIL" -ne 0 ]; then
     exit 1
 fi
 
-# ---------- 规则 1/2/3：跨表逐日反查 ----------
+# ---------- 规则 1/2：跨表逐日反查 ----------
 echo
-echo "[INFO] 跨表反查（规则1/2/3）"
+echo "[INFO] 跨表反查（规则1/2）"
 {
     echo "SET hive.cli.print.header=false;"
     echo "USE $DB;"
-    echo "SELECT u.dt, u.user_rows, p.prod_rows, f.f_cnt, u.orders, p.orders, u.gmv, p.gmv"
+    echo "SELECT u.dt, u.user_rows, p.prod_rows, u.orders, p.orders, u.gmv, p.gmv"
     echo "FROM (SELECT dt, COUNT(1) user_rows, SUM(purchase_cnt) orders, SUM(total_gmv) gmv FROM dws_user_action_day WHERE dt IN ("
     F=1; for DT in "${DAYS[@]}"; do [ "$F" -eq 1 ] && F=0 || echo -n ","; echo -n "'$DT'"; done
     echo ") GROUP BY dt) u"
     echo "LEFT JOIN (SELECT dt, COUNT(1) prod_rows, SUM(purchase_cnt) orders, SUM(total_gmv) gmv FROM dws_product_action_day WHERE dt IN ("
     F=1; for DT in "${DAYS[@]}"; do [ "$F" -eq 1 ] && F=0 || echo -n ","; echo -n "'$DT'"; done
     echo ") GROUP BY dt) p ON u.dt = p.dt"
-    echo "LEFT JOIN (SELECT dt, COUNT(1) f_cnt FROM dws_user_funnel_day WHERE dt IN ("
-    F=1; for DT in "${DAYS[@]}"; do [ "$F" -eq 1 ] && F=0 || echo -n ","; echo -n "'$DT'"; done
-    echo ") GROUP BY dt) f ON u.dt = f.dt"
     echo "ORDER BY u.dt;"
 } > "$WORK/check.sql"
 
@@ -101,11 +97,10 @@ hive -f "$WORK/check.sql" 2>/dev/null | grep -E "^2019-" > "$WORK/rows.txt"
 
 BAD=0
 SUM_G=0
-while IFS=$'\t' read -r DT UR PR FC O1 O2 G1 G2; do
+while IFS=$'\t' read -r DT UR PR O1 O2 G1 G2; do
     MSG=""
     [ "${O1:-}" = "${O2:-}" ] || MSG="$MSG 订单不一致($O1/$O2)"
     [ "${G1:-}" = "${G2:-}" ] || MSG="$MSG GMV不一致($G1/$G2)"
-    [ "${FC:-0}" = "1" ]      || MSG="$MSG 漏斗行数=$FC"
     if [ -z "$MSG" ]; then
         printf "  [OK]   %s  用户=%-6s 商品=%-6s 订单=%-7s GMV=%s\n" "$DT" "$UR" "$PR" "$O1" "$G1"
         SUM_G=$(awk -v a="$SUM_G" -v b="$G1" 'BEGIN{printf "%.2f", a+b}')
@@ -115,10 +110,10 @@ while IFS=$'\t' read -r DT UR PR FC O1 O2 G1 G2; do
     fi
 done < "$WORK/rows.txt"
 
-# ---------- 规则 4：与 DWD 去重数对比（抽样首日，全表 distinct 太贵） ----------
+# ---------- 规则 3：与 DWD 去重数对比 ----------
 FIRST_DT="${DAYS[0]}"
 echo
-echo "[INFO] 规则4 行数与 DWD 去重数对比（抽样 $FIRST_DT）"
+echo "[INFO] 规则3 行数与 DWD 去重数对比（抽样 $FIRST_DT）"
 hive -e "USE $DB;
 SELECT 'dwd', COUNT(DISTINCT user_id), COUNT(DISTINCT product_id) FROM $DWD WHERE dt='$FIRST_DT'
 UNION ALL
@@ -139,8 +134,7 @@ fi
 echo
 echo "[INFO] DWS 存储："
 hdfs dfs -du -s -h /user/hive/warehouse/${DB}.db/dws_user_action_day \
-                     /user/hive/warehouse/${DB}.db/dws_product_action_day \
-                     /user/hive/warehouse/${DB}.db/dws_user_funnel_day 2>/dev/null
+                     /user/hive/warehouse/${DB}.db/dws_product_action_day 2>/dev/null
 
 echo
 if [ "$BAD" -eq 0 ]; then

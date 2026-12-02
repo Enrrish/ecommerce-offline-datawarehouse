@@ -1,6 +1,6 @@
 -- ==============================================================================
 -- ods_ddl.sql —— ODS 贴源层建库建表
--- 执行：hive -f ods_ddl.sql
+-- 迁移入口通过 Spark 执行，ods_location 由运行脚本传入。
 --
 -- ODS 三条铁律（这条 DDL 逐条对应）：
 --   1) 不做清洗：无 WHERE、无 CASE、无类型转换，源文件什么样就什么样
@@ -55,7 +55,7 @@ WITH SERDEPROPERTIES (
 STORED AS TEXTFILE
 -- LOCATION 指向"表根"，不是分区目录
 -- 表根下面只放 dt=xxx 子目录，绝不直接放数据文件
-LOCATION '/origin_data/ecommerce/mydb/ods_user_behavior_di/'
+LOCATION '${hivevar:ods_location}'
 -- 不设 skip.header.line.count：
 --   源文件在 split_source.sh 里已去掉表头（NR>1）
 --   该参数是"跳过每个文件的第一行"，多文件时极易静默丢行

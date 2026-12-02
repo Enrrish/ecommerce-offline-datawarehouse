@@ -74,30 +74,5 @@ FROM mydb.dwd_user_behavior_di
 WHERE product_id IS NOT NULL
 GROUP BY product_id, dt;
 
--- ------------------------------------------------------------------------------
--- ③ 同日漏斗表
--- ------------------------------------------------------------------------------
-INSERT OVERWRITE TABLE mydb.dws_user_funnel_day
-PARTITION (dt)
-SELECT
-    COUNT(1)                        AS active_users,
-    SUM(IF(view_cnt > 0, 1, 0))     AS view_users,
-    SUM(IF(cart_cnt > 0, 1, 0))     AS cart_users,
-    SUM(IF(pay_cnt  > 0, 1, 0))     AS pay_users,
-    SUM(IF(view_cnt > 0 AND cart_cnt > 0 AND pay_cnt > 0, 1, 0)) AS strict_funnel_users,
-    ROUND(SUM(IF(cart_cnt > 0, 1, 0)) / NULLIF(SUM(IF(view_cnt > 0, 1, 0)), 0), 4) AS view_to_cart_rate,
-    ROUND(SUM(IF(pay_cnt  > 0, 1, 0)) / NULLIF(SUM(IF(cart_cnt > 0, 1, 0)), 0), 4) AS cart_to_pay_rate,
-    ROUND(SUM(IF(pay_cnt  > 0, 1, 0)) / NULLIF(SUM(IF(view_cnt > 0, 1, 0)), 0), 4) AS view_to_pay_rate,
-    dt
-FROM (
-    SELECT
-        user_id,
-        dt,
-        SUM(IF(event_type = 'view',     1, 0)) AS view_cnt,
-        SUM(IF(event_type = 'cart',     1, 0)) AS cart_cnt,
-        SUM(IF(event_type = 'purchase', 1, 0)) AS pay_cnt
-    FROM mydb.dwd_user_behavior_di
-    WHERE user_id IS NOT NULL
-    GROUP BY user_id, dt
-) t
-GROUP BY dt;
+-- 用户日表已保存计算漏斗所需的行为次数，ADS 直接读取该表。
+-- 历史补数只从 DWD 生成用户日和商品日两个主题汇总。

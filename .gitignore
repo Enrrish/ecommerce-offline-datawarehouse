@@ -14,6 +14,7 @@ _deprecated/
 *.bak.*
 nohup.out
 /tmp/
+/.runtime/
 
 # Python 工具产生的缓存（本地辅助脚本用）
 __pycache__/

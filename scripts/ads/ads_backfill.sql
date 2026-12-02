@@ -53,41 +53,45 @@ FROM (
 ) t;
 
 -- ------------------------------------------------------------------------------
--- 2. 漏斗与人群结构（31 天）
+-- 2. 漏斗与人群结构
+-- 性能优化：用户日表已按 (user_id, dt) 汇总，每个用户每天一行。
+-- 用一次日级聚合同时统计各行为人数、新老客支付人数和 GMV。
+-- 省去再次扫描 DWD、按用户日执行 Shuffle 聚合，以及写入和关联漏斗中间表。
+-- strict_funnel_users 统计同日发生三种行为的用户，未约束事件发生顺序。
 -- ------------------------------------------------------------------------------
 INSERT OVERWRITE TABLE ads_user_funnel_day PARTITION (dt)
 SELECT
-    f.active_users,
-    f.view_users,
-    f.cart_users,
-    f.pay_users,
-    f.strict_funnel_users,
-    f.view_to_cart_rate,
-    f.cart_to_pay_rate,
-    f.view_to_pay_rate,
-    u.new_pay_users,
-    u.old_pay_users,
-    u.new_user_gmv,
-    u.old_user_gmv,
-    CASE WHEN (CAST(u.new_user_gmv AS DOUBLE) + CAST(u.old_user_gmv AS DOUBLE)) > 0
-         THEN ROUND(CAST(u.new_user_gmv AS DOUBLE)
-                  / (CAST(u.new_user_gmv AS DOUBLE) + CAST(u.old_user_gmv AS DOUBLE)), 4) END AS new_gmv_ratio,
-    f.dt
+    active_users,
+    view_users,
+    cart_users,
+    pay_users,
+    strict_funnel_users,
+    ROUND(cart_users / NULLIF(view_users, 0), 4) AS view_to_cart_rate,
+    ROUND(pay_users / NULLIF(cart_users, 0), 4) AS cart_to_pay_rate,
+    ROUND(pay_users / NULLIF(view_users, 0), 4) AS view_to_pay_rate,
+    new_pay_users,
+    old_pay_users,
+    new_user_gmv,
+    old_user_gmv,
+    CASE WHEN (CAST(new_user_gmv AS DOUBLE) + CAST(old_user_gmv AS DOUBLE)) > 0
+         THEN ROUND(CAST(new_user_gmv AS DOUBLE)
+                  / (CAST(new_user_gmv AS DOUBLE) + CAST(old_user_gmv AS DOUBLE)), 4) END AS new_gmv_ratio,
+    dt
 FROM (
-    SELECT dt, active_users, view_users, cart_users, pay_users, strict_funnel_users,
-           view_to_cart_rate, cart_to_pay_rate, view_to_pay_rate
-    FROM dws_user_funnel_day
-) f
-JOIN (
     SELECT
         dt,
+        COUNT(1) AS active_users,
+        SUM(IF(view_cnt > 0, 1, 0)) AS view_users,
+        SUM(IF(cart_cnt > 0, 1, 0)) AS cart_users,
+        SUM(IF(purchase_cnt > 0, 1, 0)) AS pay_users,
+        SUM(IF(view_cnt > 0 AND cart_cnt > 0 AND purchase_cnt > 0, 1, 0)) AS strict_funnel_users,
         SUM(CASE WHEN is_new_user = 1 AND purchase_cnt > 0 THEN 1 ELSE 0 END) AS new_pay_users,
         SUM(CASE WHEN is_new_user = 0 AND purchase_cnt > 0 THEN 1 ELSE 0 END) AS old_pay_users,
         SUM(CASE WHEN is_new_user = 1 THEN total_gmv ELSE CAST(0 AS DECIMAL(14,2)) END) AS new_user_gmv,
         SUM(CASE WHEN is_new_user = 0 THEN total_gmv ELSE CAST(0 AS DECIMAL(14,2)) END) AS old_user_gmv
     FROM dws_user_action_day
     GROUP BY dt
-) u ON f.dt = u.dt;
+) u;
 
 -- ------------------------------------------------------------------------------
 -- 3. 商品热销榜 TOP 50（31 天）

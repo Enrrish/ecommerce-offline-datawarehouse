@@ -1,9 +1,9 @@
 -- ==============================================================================
--- dws_etl_day.sql —— DWD → DWS 单天汇总（三张表一次产出）
+-- dws_etl_day.sql —— DWD → DWS 单天汇总（用户日表和商品日表）
 -- 执行：hive -f dws_etl_day.sql --hivevar bizdate=2019-10-01
 --
--- 三个 INSERT 的顺序：用户表 → 商品表 → 漏斗表
--- 它们互不依赖，都只读当天 DWD 分区，所以三层结果可以互相交叉校验。
+-- 两张表均只读取当天 DWD 分区，可以交叉核对订单数和 GMV。
+-- 漏斗直接复用用户日表，避免再次读取 DWD 和按用户聚合。
 -- ==============================================================================
 
 SET hive.exec.parallel = false;             -- Hive 3.1 开启会抛 ConcurrentModificationException
@@ -68,34 +68,6 @@ WHERE dt = '${hivevar:bizdate}'
   AND product_id IS NOT NULL
 GROUP BY product_id;
 
--- ------------------------------------------------------------------------------
--- ③ 同日漏斗表：dt（每天 1 行）
--- 先按用户打平，再统计人数——这样 active/view/cart/pay 四个数天然自洽，
--- strict_funnel_users 也能在同一行里算出来。
--- ------------------------------------------------------------------------------
-INSERT OVERWRITE TABLE mydb.dws_user_funnel_day
-PARTITION (dt = '${hivevar:bizdate}')
-SELECT
-    COUNT(1)                                            AS active_users,
-    SUM(IF(view_cnt > 0, 1, 0))                         AS view_users,
-    SUM(IF(cart_cnt > 0, 1, 0))                         AS cart_users,
-    SUM(IF(pay_cnt  > 0, 1, 0))                         AS pay_users,
-    SUM(IF(view_cnt > 0 AND cart_cnt > 0 AND pay_cnt > 0, 1, 0)) AS strict_funnel_users,
-    ROUND(SUM(IF(cart_cnt > 0, 1, 0)) / NULLIF(SUM(IF(view_cnt > 0, 1, 0)), 0), 4) AS view_to_cart_rate,
-    ROUND(SUM(IF(pay_cnt  > 0, 1, 0)) / NULLIF(SUM(IF(cart_cnt > 0, 1, 0)), 0), 4) AS cart_to_pay_rate,
-    ROUND(SUM(IF(pay_cnt  > 0, 1, 0)) / NULLIF(SUM(IF(view_cnt > 0, 1, 0)), 0), 4) AS view_to_pay_rate
-FROM (
-    SELECT
-        user_id,
-        SUM(IF(event_type = 'view',     1, 0)) AS view_cnt,
-        SUM(IF(event_type = 'cart',     1, 0)) AS cart_cnt,
-        SUM(IF(event_type = 'purchase', 1, 0)) AS pay_cnt
-    FROM mydb.dwd_user_behavior_di
-    WHERE dt = '${hivevar:bizdate}'
-      AND user_id IS NOT NULL
-    GROUP BY user_id
-) t;
-
 -- ==============================================================================
 -- 口径备忘（面试/文档可直接引用）
 --
@@ -103,7 +75,7 @@ FROM (
 --    把它算进 GMV 是最常见的口径错误（会把 GMV 放大好几倍）。
 -- 2) 本数据无 quantity 字段，所以 gmv 严格含义是"成交单价之和"。
 --    若一单多件，该值会低于真实交易额——这是数据源限制，不是 SQL 问题。
--- 3) 三张表的 GMV 必须完全相等（都等于 74,948,758.44），
+-- 3) 两张表的 GMV 必须完全相等（全月合计 74,948,758.44），
 --    任何不一致都说明某一层的过滤条件写错了。
 -- 4) cart_to_pay_rate > 1 是数据特性（用户跳过加购直接下单），不是 bug。
 -- ==============================================================================

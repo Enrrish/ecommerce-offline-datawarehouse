@@ -76,7 +76,7 @@
   <div>
     <h1>电商离线数仓 · 经营分析看板</h1>
     <div class="sub">
-      数据范围 <b id="range">-</b> · 共 <b id="days">-</b> 天 · ODS→DWD→DWS→ADS 四层离线链路产出
+      数据范围 <b id="range">-</b> · 共 <b id="days">-</b> 天 · Spark 离线批处理
       <span class="badge" id="gen">-</span>
     </div>
   </div>
@@ -179,8 +179,8 @@
 </section>
 
 <footer>
-  数据源：Hive <code>mydb.ads_*</code> 7 张 ADS 表 → <code>scripts/ads/ads_export.sh</code> 导出静态 JSON/JS → 本页面纯前端渲染（无后端、无外部依赖）。<br>
-  更新数据：<code>bash scripts/ads/ads_export.sh</code>，把 <code>dashboard/data/</code> 覆盖后刷新页面即可；调度上挂在 ADS 任务之后作为 T+1 的最后一个节点。
+  数据来自 <code>mydb.ads_*</code> 下的 7 张 ADS 表。Spark 批处理将报表导出为本地 JSON 和 JS 文件。<br>
+  更新数据后，将 <code>dashboard/data/</code> 同步到本机并刷新页面。
 </footer>
 
 <!-- 数据与图表库（本地文件，file:// 直接打开也能跑，不依赖网络） -->
