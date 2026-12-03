@@ -75,4 +75,19 @@
 2. 从 Spark 事件日志统计任务数、Shuffle、磁盘溢写及 AQE 实际合并分区的次数。将项目默认配置设为开启 AQE、8 个初始 Shuffle 分区，并保留命令行覆盖参数。
 3. 在 README 记录主要结果。逐轮日志和汇总位于 `/home/cy/ecommerce-spark/.runtime/aqe-benchmark/`。 [AQE 与 Shuffle 配置对照](13_AQE与Shuffle配置对照.md)
 
-[部署和运行命令](../README.md#spark-单机运行) · [经营分析看板](../dashboard/index.html)
+## 2026 年 12 月 3 日 · README 项目介绍
+
+将 README 按项目成果、性能实测、架构取舍、数据模型和快速复现组织。公开复现使用仓库相对路径，机器专属配置在此记录。历史 Hive 和 DolphinScheduler 操作参见 [运行与校验手册](04_运行与校验手册.md) 和 [DolphinScheduler 部署手册](05_DolphinScheduler部署手册.md)。
+
+### 已部署环境复跑
+
+`hadoop1` 的项目目录为 `/home/cy/ecommerce-spark`，完整 CSV 位于 `/home/cy/project/data/ecommerce_events.csv`。项目专用 Python 3.11 位于 `runtime/python/bin/python`，虚拟环境位于 `.runtime/spark-venv/`。宿主机资源有限时，可以仅启动运行 Spark 的虚拟机。
+
+```bash
+cd /home/cy/ecommerce-spark
+bash scripts/spark/single_node.sh start
+.runtime/spark-venv/bin/python scripts/spark/run.py /home/cy/project/data/ecommerce_events.csv \
+  --master spark://127.0.0.1:7077 --verify-october
+```
+
+[公共复现步骤](../README.md#快速复现) · [经营分析看板](../dashboard/index.html)
