@@ -41,8 +41,10 @@ REPORTS = {
 
 
 def execute_file(spark, filename, **variables):
+    """Run a shared warehouse SQL file with the variables supplied by the caller."""
     lines = (SCRIPTS / filename).read_text(encoding="utf-8").splitlines()
-    # Shared SQL files retain comments and settings for the original Hive CLI.
+    # Skip comments and Hive-only settings before splitting the SQL file into
+    # statements. The original Hive CLI scripts still read these same files.
     sql = "\n".join(
         line for line in lines if not re.match(r"^\s*(--|SET\s+hive\.)", line, re.I)
     )
@@ -54,6 +56,7 @@ def execute_file(spark, filename, **variables):
 
 
 def stage_source(source, ods):
+    """Split the input into headerless daily CSV files and count their records."""
     counts = Counter()
     files = {}
     try:
@@ -67,6 +70,8 @@ def stage_source(source, ods):
                     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
                         raise ValueError(f"第 {row_number} 行业务日期有误")
                     date.fromisoformat(day)
+                    # This layout lets Spark discover ODS partitions with MSCK
+                    # REPAIR TABLE. Keep each input line intact for OpenCSVSerde.
                     partition = ods / f"dt={day}"
                     partition.mkdir(parents=True)
                     files[day] = (partition / f"ecommerce_events_{day}.csv").open(
@@ -83,6 +88,7 @@ def stage_source(source, ods):
 
 
 def validate(spark, counts, verify_october):
+    """Check the catalog and reconcile daily counts, orders, GMV and RFM."""
     tables = {row.tableName for row in spark.sql("SHOW TABLES IN mydb").collect()
               if not row.isTemporary}
     if tables != WAREHOUSE_TABLES:
@@ -116,6 +122,7 @@ def validate(spark, counts, verify_october):
 
 
 def export_dashboard(spark, output, counts):
+    """Publish the JSON and JavaScript files consumed by the offline dashboard."""
     reports = {
         name: "[" + ",".join(spark.sql(query).toJSON().collect()) + "]"
         for name, query in REPORTS.items()
@@ -125,6 +132,8 @@ def export_dashboard(spark, output, counts):
         "start": min(counts), "end": max(counts), "days": len(counts), "db": "mydb",
     })
     output.mkdir(parents=True, exist_ok=True)
+    # Validate and write the entire export first. Staging beside the destination
+    # also lets each final replacement take place on the same filesystem.
     with TemporaryDirectory(dir=output) as staging:
         for name, payload in reports.items():
             json.loads(payload)
@@ -152,12 +161,15 @@ def main():
 
     os.environ["SPARK_HOME"] = str(Path(pyspark.__file__).parent)
 
-    # Keep each full replay isolated from the original Hive warehouse and previous runs.
+    # Each replay gets a separate warehouse, Derby catalog and ODS directory.
+    # This keeps DROP TABLE statements confined to the current replay.
     state.mkdir(parents=True, exist_ok=True)
     work = state / datetime.now().strftime("run-%Y%m%d-%H%M%S-%f")
     work.mkdir()
     conf = work / "conf"
     conf.mkdir()
+    # The virtual machine also hosts an older Spark and a MySQL-backed Hive
+    # installation. Start this session with its own configuration directory.
     for name in ("SPARK_CONF_DIR", "HADOOP_CONF_DIR", "YARN_CONF_DIR", "HIVE_CONF_DIR"):
         os.environ[name] = str(conf)
     os.environ.pop("SPARK_DIST_CLASSPATH", None)
@@ -178,6 +190,8 @@ def main():
         .config("spark.ui.showConsoleProgress", "false")
         .config("spark.sql.shuffle.partitions", "16")
         .config("spark.sql.session.timeZone", "UTC")
+        # Use shuffle joins on the two-core profile to keep automatic broadcasts
+        # from competing with the rest of the replay for executor memory.
         .config("spark.sql.autoBroadcastJoinThreshold", "-1")
         .config("spark.sql.sources.partitionOverwriteMode", "dynamic")
         .config("spark.sql.jsonGenerator.ignoreNullFields", "false")

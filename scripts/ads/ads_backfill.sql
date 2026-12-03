@@ -54,10 +54,13 @@ FROM (
 
 -- ------------------------------------------------------------------------------
 -- 2. 漏斗与人群结构
--- 性能优化：用户日表已按 (user_id, dt) 汇总，每个用户每天一行。
--- 用一次日级聚合同时统计各行为人数、新老客支付人数和 GMV。
--- 省去再次扫描 DWD、按用户日执行 Shuffle 聚合，以及写入和关联漏斗中间表。
--- strict_funnel_users 统计同日发生三种行为的用户，未约束事件发生顺序。
+-- The DWS input contains one row per (user_id, dt). Conditional sums therefore
+-- count users for each behavior without COUNT(DISTINCT user_id).
+-- One GROUP BY dt also computes buyer counts and GMV for new and returning users.
+-- Reusing DWS avoids a second DWD scan, a user-day shuffle, and the write and join
+-- of an intermediate funnel table. Keep dt last for the dynamic partition write.
+-- strict_funnel_users counts users with all three behaviors on the same date.
+-- The calculation does not constrain event order, product, or session.
 -- ------------------------------------------------------------------------------
 INSERT OVERWRITE TABLE ads_user_funnel_day PARTITION (dt)
 SELECT

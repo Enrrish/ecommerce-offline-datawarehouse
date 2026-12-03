@@ -1,4 +1,9 @@
-"""Compare two equivalent DWD queries on an existing single-node warehouse."""
+"""Measure how a direct date-partition filter changes an ORC scan.
+
+Both queries return daily purchase count and GMV. The experiment checks that
+event dates match partition dates, then records physical plans and scan metrics
+for repeated queries against the same warehouse.
+"""
 
 import argparse
 import json
@@ -14,6 +19,7 @@ SCAN_METRICS = ("number of files read", "size of files read")
 
 
 def scan_accumulators(node):
+    """Find the accumulator IDs attached to file scans in a Spark plan tree."""
     for metric in node["metrics"]:
         if metric["name"] in SCAN_METRICS:
             yield metric["name"], metric["accumulatorId"]
@@ -22,11 +28,14 @@ def scan_accumulators(node):
 
 
 def read_metrics(events, results):
+    """Match each timed query to its SQL execution and successful task metrics."""
     groups, executions, scans, accumulators = {}, {}, {}, {}
     for line in events.read_text(encoding="utf-8").splitlines():
         event = json.loads(line)
         kind = event["Event"]
         if kind == "SparkListenerJobStart":
+            # A query can launch several jobs under AQE. Their stages share the
+            # job group assigned before the query, which identifies the trial.
             props = event.get("Properties") or {}
             group = props.get("spark.jobGroup.id")
             if group in results:
@@ -34,11 +43,15 @@ def read_metrics(events, results):
                 for stage in event["Stage IDs"]:
                     groups[stage] = group
         elif kind == "SparkListenerTaskEnd" and event["Task End Reason"]["Reason"] == "Success":
+            # Task input bytes measure data reported by the reader. They can
+            # be much smaller than the sum of the selected ORC file sizes.
             group = groups.get(event["Stage ID"])
             if group:
                 metrics = event["Task Metrics"]
                 results[group]["input_bytes"] += metrics.get("Input Metrics", {}).get("Bytes Read", 0)
         elif kind.endswith(("SparkListenerSQLExecutionStart", "SparkListenerSQLAdaptiveExecutionUpdate")):
+            # AQE can replace the initial plan. Keep the latest accumulator ID
+            # seen for each scan metric in this execution.
             scans.setdefault(event["executionId"], {}).update(scan_accumulators(event["sparkPlanInfo"]))
         elif kind.endswith("SparkListenerDriverAccumUpdates"):
             accumulators.update(event["accumUpdates"])
@@ -66,10 +79,13 @@ def main():
     import pyspark
     from pyspark.sql import SparkSession
 
+    # Resolve the Spark distribution from the active Python environment and
+    # isolate the query from system-wide Hive and Hadoop settings on hadoop1.
     os.environ["SPARK_HOME"] = str(Path(pyspark.__file__).parent)
     for key in ("SPARK_CONF_DIR", "HIVE_CONF_DIR", "HADOOP_CONF_DIR", "YARN_CONF_DIR"):
         os.environ[key] = str(conf)
     os.environ.pop("SPARK_DIST_CLASSPATH", None)
+    # Derby resolves the existing metastore path relative to the working directory.
     os.chdir(work)
     spark = (
         SparkSession.builder.appName("ecommerce-partition-pruning")
@@ -114,6 +130,8 @@ def main():
             "partition_dt": f"dt = '{bizdate}'",
         }
         reference = None
+        # Interleave the predicates so both variants run early and late in the
+        # same session, where JVM warm-up and filesystem caching can affect timing.
         for index, variant in enumerate(("event_date", "partition_dt", "partition_dt",
                                           "event_date", "event_date", "partition_dt"), 1):
             group = f"{index}-{variant}"
@@ -125,6 +143,8 @@ def main():
             """
             started = perf_counter()
             query = spark.sql(sql)
+            # first() forces Spark's lazy execution. Capture the plan after
+            # timing so EXPLAIN does not contribute to the query measurement.
             row = query.first()
             results[group] = {"variant": variant, "seconds": perf_counter() - started, "input_bytes": 0}
             if reference is None:
@@ -137,6 +157,7 @@ def main():
     finally:
         spark.stop()
 
+    # Read the log after Spark stops and flushes the last accumulator updates.
     event_log, = (path for path in events.iterdir() if not path.name.startswith("."))
     read_metrics(event_log, results)
     summaries = {

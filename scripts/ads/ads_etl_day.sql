@@ -51,10 +51,13 @@ FROM (
 
 -- ------------------------------------------------------------------------------
 -- 2. 漏斗与人群结构
--- 性能优化：用户日表已按 (user_id, dt) 汇总，每个用户每天一行。
--- 用一次日级聚合同时统计各行为人数、新老客支付人数和 GMV。
--- 省去再次扫描 DWD、按用户日执行 Shuffle 聚合，以及写入和关联漏斗中间表。
--- strict_funnel_users 统计同日发生三种行为的用户，未约束事件发生顺序。
+-- Filter dt directly so Spark can prune all other user-day partitions.
+-- Each user appears once in the selected partition. Conditional sums count
+-- users without distinct aggregation and compute buyer counts and GMV in the
+-- same pass, avoiding a second DWD scan and an intermediate funnel join.
+-- HAVING suppresses the empty aggregate row if the day contains no input.
+-- strict_funnel_users counts all three behaviors on the same date, regardless
+-- of event order, product, or session.
 -- ------------------------------------------------------------------------------
 INSERT OVERWRITE TABLE ads_user_funnel_day PARTITION (dt = '${hivevar:bizdate}')
 SELECT
