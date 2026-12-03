@@ -69,4 +69,10 @@
 
 补充 Spark 批处理、ORC 裁剪实验、DIM 维表及 ADS 漏斗的中文注释，说明分区和表粒度、性能收益来源、实验测量范围及配置用途。后续新增和修改的代码按 [项目注释规范](../AGENTS.md) 使用中文注释。
 
+## 2026 年 12 月 3 日 · AQE 与 Shuffle 配置调优
+
+1. 在 `hadoop1` 上固定 12 表 SQL 和 31 天输入，对 `off-16`、`on-8`、`on-16`、`on-32` 各运行三次，并逐字段核对七类报表。
+2. 从 Spark 事件日志统计任务数、Shuffle、磁盘溢写及 AQE 实际合并分区的次数。将项目默认配置设为开启 AQE、8 个初始 Shuffle 分区，并保留命令行覆盖参数。
+3. 在 README 记录主要结果。逐轮日志和汇总位于 `/home/cy/ecommerce-spark/.runtime/aqe-benchmark/`。 [AQE 与 Shuffle 配置对照](13_AQE与Shuffle配置对照.md)
+
 [部署和运行命令](../README.md#spark-单机运行) · [经营分析看板](../dashboard/index.html)

@@ -151,7 +151,11 @@ def main():
     parser.add_argument("--dashboard-data", type=Path, default=ROOT / "dashboard" / "data")
     parser.add_argument("--master", default="local[2]")
     parser.add_argument("--verify-october", action="store_true")
+    parser.add_argument("--aqe", choices=("on", "off"), default="on", help="是否启用 AQE")
+    parser.add_argument("--shuffle-partitions", type=int, default=8, help="初始 Shuffle 分区数")
     args = parser.parse_args()
+    if args.shuffle_partitions < 1:
+        parser.error("--shuffle-partitions 必须为正整数")
     source, state, output = (path.resolve() for path in (args.source, args.state_dir, args.dashboard_data))
     if not source.is_file():
         parser.error(f"找不到源文件 {source}")
@@ -188,7 +192,11 @@ def main():
         .config("spark.driver.bindAddress", "127.0.0.1")
         .config("spark.ui.enabled", "false")
         .config("spark.ui.showConsoleProgress", "false")
-        .config("spark.sql.shuffle.partitions", "16")
+        # hadoop1 的双核实验中，AQE 开启且初始分区设为 8 时，任务数和 ORC
+        # 文件数均低于 16 和 32 的两组，耗时中位数也最低。初始配置可以按输入规模覆盖。
+        # AQE 会在运行时合并部分分区，最终任务数以事件日志为准。
+        .config("spark.sql.adaptive.enabled", str(args.aqe == "on").lower())
+        .config("spark.sql.shuffle.partitions", str(args.shuffle_partitions))
         .config("spark.sql.session.timeZone", "UTC")
         # 两核配置的 Executor 堆空间有限。关闭自动广播连接，避免大表被自动广播
         # 后占用执行器内存。涉及大表的等值连接由 Spark 按执行计划分发数据。

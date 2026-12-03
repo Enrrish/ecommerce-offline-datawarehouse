@@ -186,6 +186,10 @@ bash scripts/spark/single_node.sh start
 
 对同一天的订单数和 GMV 查询，直接过滤 DWD 的 `dt` 后，ORC 扫描选入的文件数从 **74 个降至 2 个**，Spark 任务输入字节从 **7.12 MB 降至 1.03 MB（85.5%）**。两种写法各跑三次，结果一致。 [查询、执行计划与复跑命令](docs/12_ORC分区裁剪性能对照.md)
 
+### AQE 与 Shuffle 配置实测
+
+固定 16 个初始 Shuffle 分区，启用 AQE 后，整月回放的成功任务数从 **1,422 降至 368（74.1%）**，耗时中位数从 **146.82 秒降至 138.46 秒（5.7%）**。继续比较 8、16 和 32 个分区后，双核环境默认开启 AQE，使用 8 个初始分区。可通过 `--aqe` 和 `--shuffle-partitions` 覆盖。 [十二轮结果与复跑命令](docs/13_AQE与Shuffle配置对照.md)
+
 ### 原 Hive MapReduce 运行记录
 
 前置：Hadoop + Hive + DolphinScheduler 集群可用，脚本部署到各节点的 `/home/cy/scripts/`，
@@ -281,6 +285,7 @@ Spark 单机入口核对 12 张表的清单，按日检查源文件、ODS 和 DW
 │   ├── 10_Spark单机迁移记录.md   # 部署、建模调整与运行验证
 │   ├── 11_漏斗重构性能对照.md    # 六轮回放、执行计划及运行指标
 │   ├── 12_ORC分区裁剪性能对照.md # 单日查询、文件扫描及任务输入字节
+│   ├── 13_AQE与Shuffle配置对照.md # 四种 Spark 配置与十二轮回放
 │   └── notes/                # 学习笔记
 │       ├── knowledge/        # 整理过的知识卡（分层思维 + Hive/MySQL/ZK/DS/Shell）
 │       └── *.md              # 早期原始笔记（部分路径为旧版）
