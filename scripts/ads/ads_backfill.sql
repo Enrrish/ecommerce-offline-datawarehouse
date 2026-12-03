@@ -54,13 +54,13 @@ FROM (
 
 -- ------------------------------------------------------------------------------
 -- 2. 漏斗与人群结构
--- The DWS input contains one row per (user_id, dt). Conditional sums therefore
--- count users for each behavior without COUNT(DISTINCT user_id).
--- One GROUP BY dt also computes buyer counts and GMV for new and returning users.
--- Reusing DWS avoids a second DWD scan, a user-day shuffle, and the write and join
--- of an intermediate funnel table. Keep dt last for the dynamic partition write.
--- strict_funnel_users counts users with all three behaviors on the same date.
--- The calculation does not constrain event order, product, or session.
+-- DWS 用户日表按 (user_id, dt) 唯一，每个用户每天只贡献一行。
+-- 对行为次数做条件求和即可统计人数，省去 COUNT(DISTINCT user_id)。
+-- 同一次 GROUP BY dt 汇总新老客的支付人数和 GMV，避免再次扫描 DWD、
+-- 按用户日执行 Shuffle、写入漏斗中间表及在 ADS 关联该表。
+-- 动态分区写入要求 dt 位于 SELECT 列表末尾。
+-- strict_funnel_users 统计同日发生浏览、加购和购买三种行为的用户，
+-- 统计条件未限定事件顺序、商品或会话。
 -- ------------------------------------------------------------------------------
 INSERT OVERWRITE TABLE ads_user_funnel_day PARTITION (dt)
 SELECT

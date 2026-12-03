@@ -1,4 +1,4 @@
-"""Run the existing ecommerce warehouse SQL in a single Spark session."""
+"""在同一个 Spark 会话中完成五层建仓、指标校验和看板数据导出。"""
 
 import argparse
 import json
@@ -41,10 +41,10 @@ REPORTS = {
 
 
 def execute_file(spark, filename, **variables):
-    """Run a shared warehouse SQL file with the variables supplied by the caller."""
+    """将调用方传入的变量替换到共享 SQL 中，再逐条执行。"""
     lines = (SCRIPTS / filename).read_text(encoding="utf-8").splitlines()
-    # Skip comments and Hive-only settings before splitting the SQL file into
-    # statements. The original Hive CLI scripts still read these same files.
+    # 先跳过整行注释和 Hive 专用配置，再按分号拆分 SQL。
+    # 这些配置留在原文件中，供 Hive CLI 入口读取。
     sql = "\n".join(
         line for line in lines if not re.match(r"^\s*(--|SET\s+hive\.)", line, re.I)
     )
@@ -56,7 +56,7 @@ def execute_file(spark, filename, **variables):
 
 
 def stage_source(source, ods):
-    """Split the input into headerless daily CSV files and count their records."""
+    """按业务日期拆分 CSV，去掉表头并记录每个日期的源文件行数。"""
     counts = Counter()
     files = {}
     try:
@@ -70,8 +70,8 @@ def stage_source(source, ods):
                     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
                         raise ValueError(f"第 {row_number} 行业务日期有误")
                     date.fromisoformat(day)
-                    # This layout lets Spark discover ODS partitions with MSCK
-                    # REPAIR TABLE. Keep each input line intact for OpenCSVSerde.
+                    # 按 dt=日期 建目录，供 MSCK REPAIR TABLE 发现并登记 ODS 分区。
+                    # 保留各行的 CSV 字段文本，由 OpenCSVSerde 解析引号和分隔符。
                     partition = ods / f"dt={day}"
                     partition.mkdir(parents=True)
                     files[day] = (partition / f"ecommerce_events_{day}.csv").open(
@@ -88,7 +88,7 @@ def stage_source(source, ods):
 
 
 def validate(spark, counts, verify_october):
-    """Check the catalog and reconcile daily counts, orders, GMV and RFM."""
+    """核对 12 张表的实际清单，并校验日行数、订单数、GMV 和 RFM 人数。"""
     tables = {row.tableName for row in spark.sql("SHOW TABLES IN mydb").collect()
               if not row.isTemporary}
     if tables != WAREHOUSE_TABLES:
@@ -122,7 +122,7 @@ def validate(spark, counts, verify_october):
 
 
 def export_dashboard(spark, output, counts):
-    """Publish the JSON and JavaScript files consumed by the offline dashboard."""
+    """生成离线看板所需的 JSON 数据和可由页面直接加载的 JavaScript。"""
     reports = {
         name: "[" + ",".join(spark.sql(query).toJSON().collect()) + "]"
         for name, query in REPORTS.items()
@@ -132,8 +132,8 @@ def export_dashboard(spark, output, counts):
         "start": min(counts), "end": max(counts), "days": len(counts), "db": "mydb",
     })
     output.mkdir(parents=True, exist_ok=True)
-    # Validate and write the entire export first. Staging beside the destination
-    # also lets each final replacement take place on the same filesystem.
+    # 先在目标目录下的临时目录中生成全部文件，并逐份验证 JSON 能否解析。
+    # 全部验证通过后逐个替换目标文件，临时文件与目标文件位于同一文件系统。
     with TemporaryDirectory(dir=output) as staging:
         for name, payload in reports.items():
             json.loads(payload)
@@ -161,15 +161,15 @@ def main():
 
     os.environ["SPARK_HOME"] = str(Path(pyspark.__file__).parent)
 
-    # Each replay gets a separate warehouse, Derby catalog and ODS directory.
-    # This keeps DROP TABLE statements confined to the current replay.
+    # 每轮回放创建独立的仓库、Derby 元数据目录和 ODS 日文件目录。
+    # 建表 SQL 中的 DROP TABLE 只作用于当前回放使用的目录和表。
     state.mkdir(parents=True, exist_ok=True)
     work = state / datetime.now().strftime("run-%Y%m%d-%H%M%S-%f")
     work.mkdir()
     conf = work / "conf"
     conf.mkdir()
-    # The virtual machine also hosts an older Spark and a MySQL-backed Hive
-    # installation. Start this session with its own configuration directory.
+    # 虚拟机上还部署了旧版 Spark 和使用 MySQL 存储元数据的 Hive。
+    # 本次回放使用独立的配置目录，避免继承旧安装中的类路径和元数据库设置。
     for name in ("SPARK_CONF_DIR", "HADOOP_CONF_DIR", "YARN_CONF_DIR", "HIVE_CONF_DIR"):
         os.environ[name] = str(conf)
     os.environ.pop("SPARK_DIST_CLASSPATH", None)
@@ -190,8 +190,8 @@ def main():
         .config("spark.ui.showConsoleProgress", "false")
         .config("spark.sql.shuffle.partitions", "16")
         .config("spark.sql.session.timeZone", "UTC")
-        # Use shuffle joins on the two-core profile to keep automatic broadcasts
-        # from competing with the rest of the replay for executor memory.
+        # 两核配置的 Executor 堆空间有限。关闭自动广播连接，避免大表被自动广播
+        # 后占用执行器内存。涉及大表的等值连接由 Spark 按执行计划分发数据。
         .config("spark.sql.autoBroadcastJoinThreshold", "-1")
         .config("spark.sql.sources.partitionOverwriteMode", "dynamic")
         .config("spark.sql.jsonGenerator.ignoreNullFields", "false")

@@ -1,8 +1,8 @@
 USE mydb;
 
--- Store one row per user with their earliest observed date in the loaded DWD history.
--- Persisting MIN(dt) lets DWS, retention, and RFM share the same first-active
--- date without each consumer scanning and aggregating the event history.
+-- 每个用户一行，保存该用户在已入仓 DWD 历史中的最早活跃日。
+-- 持久化 MIN(dt) 后，DWS 用户日表、留存和 RFM 可以使用同一首活日期，
+-- 避免各个下游分别扫描和聚合事件明细。
 DROP TABLE IF EXISTS dim_user_first_active;
 CREATE TABLE IF NOT EXISTS dim_user_first_active (
     user_id            BIGINT COMMENT '用户ID',

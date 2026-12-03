@@ -1,8 +1,7 @@
 -- ==============================================================================
--- Refresh the dimension after loading the DWD history and before building DWS.
--- An earlier backfill can move an existing user's first-active date. Refresh
--- the dimension first, then recompute affected user-day partitions so that
--- user classification, retention, and RFM use the same observed history.
+-- DWD 历史分区装载完成后，先重建这张维表，再计算 DWS。
+-- 补入更早的分区可能改变已有用户的首活日期。先刷新维表，再重算受影响的
+-- 用户日分区，让新老客、留存和 RFM 使用同一范围的历史记录。
 -- ==============================================================================
 
 USE mydb;
@@ -12,9 +11,9 @@ SELECT
     user_id,
     MIN(dt) AS first_active_date
 FROM mydb.dwd_user_behavior_di
-WHERE user_id IS NOT NULL      -- Exclude anonymous events from the user dimension.
+WHERE user_id IS NOT NULL      -- 缺少用户标识的事件无法归入用户维表。
 GROUP BY user_id;
 
--- Report the population and date range before downstream aggregation.
+-- 汇总前检查维表中的用户总数和首活日期范围。
 SELECT COUNT(1) AS user_cnt, MIN(first_active_date) AS min_dt, MAX(first_active_date) AS max_dt
 FROM mydb.dim_user_first_active;
