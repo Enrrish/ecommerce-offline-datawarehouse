@@ -90,4 +90,8 @@ bash scripts/spark/single_node.sh start
   --master spark://127.0.0.1:7077 --verify-october
 ```
 
+## 2026 年 12 月 10 日 · 目录说明
+
+为项目源代码、样例数据、调度定义、看板与文档目录添加 README，逐项说明文件用途，并链接当前 Spark 入口和历史 Hive 工具。根 README 提供各目录说明的入口。
+
 [公共复现步骤](../README.md#快速复现) · [经营分析看板](../dashboard/index.html)

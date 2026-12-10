@@ -74,10 +74,11 @@ bash scripts/spark/single_node.sh stop
 
 | 路径 | 内容 |
 | --- | --- |
-| [scripts/](scripts/) | 五层 DDL 和 Spark SQL，按层存放 |
-| [scripts/spark/](scripts/spark/) | 单机启停、回放入口、校验和性能实验脚本 |
-| [dashboard/](dashboard/) | ECharts 页面和七类报表导出文件 |
-| [scheduling/](scheduling/) | Hive 阶段的 DolphinScheduler T+1 工作流记录 |
-| [docs/](docs/) | 数仓建模、指标定义、排障、部署与性能实验 |
+| [scripts/](scripts/README.md) | 五层 DDL 和 Spark SQL，按层存放 |
+| [scripts/spark/](scripts/spark/README.md) | 单机启停、回放入口、校验和性能实验脚本 |
+| [dashboard/](dashboard/README.md) | ECharts 页面和七类报表导出文件 |
+| [scheduling/](scheduling/README.md) | Hive 阶段的 DolphinScheduler T+1 工作流记录 |
+| [data/](data/README.md) | 样例数据和完整输入说明 |
+| [docs/](docs/README.md) | 数仓建模、指标定义、排障、部署与性能实验 |
 
 [排障记录](docs/03_踩坑记录.md) · [历史调度部署](docs/05_DolphinScheduler部署手册.md) · [Spark 部署与操作记录](docs/10_Spark单机迁移记录.md)
